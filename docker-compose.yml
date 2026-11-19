@@ -1,0 +1,74 @@
+services:
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: qdrant-db
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - ./qdrant_storage:/qdrant/storage
+    restart: unless-stopped
+
+  generation-service:
+    image: ${GENERATION_SERVICE_IMAGE:-multimodal-rag-api:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: multimodal-rag-api
+    ports:
+      - "8080:8080"
+    volumes:
+      - ./data:/app/data
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      COLLECTION_NAME: ${COLLECTION_NAME:-multimodal_documents}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-2}
+      GEMINI_GENERATION_MODEL: ${GEMINI_GENERATION_MODEL:-gemini-3.5-flash-lite}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+      S3_BUCKET_NAME: ${S3_BUCKET_NAME:-multimodal-rag-documents-change-me}
+    depends_on:
+      - qdrant
+    restart: unless-stopped
+
+  local-watcher:
+    image: ${GENERATION_SERVICE_IMAGE:-multimodal-rag-api:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: multimodal-rag-watcher
+    command: ["python", "-u", "watcher.py"]
+    volumes:
+      - ./data:/app/data
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      COLLECTION_NAME: ${COLLECTION_NAME:-multimodal_documents}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-2}
+      PDF_DPI: ${PDF_DPI:-110}
+      PDF_MAX_DIM: ${PDF_MAX_DIM:-1400}
+      EMBEDDING_PAUSE_SECONDS: ${EMBEDDING_PAUSE_SECONDS:-1}
+    depends_on:
+      - qdrant
+    restart: unless-stopped
+
+  ingestion-worker:
+    image: ${GENERATION_SERVICE_IMAGE:-multimodal-rag-api:latest}
+    container_name: multimodal-rag-s3-worker
+    command: ["python", "-u", "src/embedding_service/s3_worker.py"]
+    environment:
+      QDRANT_URL: http://qdrant:6333
+      COLLECTION_NAME: ${COLLECTION_NAME:-multimodal_documents}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_EMBEDDING_MODEL: ${GEMINI_EMBEDDING_MODEL:-gemini-embedding-2}
+      AWS_REGION: ${AWS_REGION:-ap-south-1}
+      SQS_QUEUE_URL: ${SQS_QUEUE_URL:-}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-}
+    depends_on:
+      - qdrant
+    profiles: ["aws"]
+    restart: unless-stopped

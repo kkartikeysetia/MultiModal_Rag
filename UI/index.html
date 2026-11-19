@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Multimodal RAG Assistant</title>
+    <link rel="stylesheet" href="style.css">
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+</head>
+<body>
+    <header class="app-header">
+        <h1>Multimodal RAG Assistant</h1>
+        <p>Ask questions across PDF text, tables, charts, diagrams and page images.</p>
+        <div class="api-config-bar">
+            <span class="api-config-label">API endpoint:</span>
+            <input type="text" id="api-url-input" class="api-url-input" value="http://127.0.0.1:8080" placeholder="http://127.0.0.1:8080">
+            <button type="button" id="check-api-btn" class="btn btn-sm btn-secondary">Connect</button>
+            <span id="api-status-badge" class="badge badge-connecting">Checking...</span>
+        </div>
+    </header>
+
+    <main class="app-container">
+        <nav class="tabs-nav">
+            <button id="tab-btn-qa" class="tab-btn active"><span class="tab-icon">💬</span><span>Document Q&amp;A</span></button>
+            <button id="tab-btn-upload" class="tab-btn"><span class="tab-icon">📤</span><span>Upload PDF</span></button>
+        </nav>
+
+        <section id="view-qa" class="tab-view active">
+            <section class="control-panel">
+                <form id="query-form" class="query-form">
+                    <div class="input-group">
+                        <label for="question">Ask a question about your documents:</label>
+                        <input type="text" id="question" required placeholder="e.g. Which quarter had the highest ridership?" autocomplete="off">
+                    </div>
+                    <div class="config-group">
+                        <div class="slider-group">
+                            <label for="limit">Reference pages (1–10):</label>
+                            <input type="number" id="limit" min="1" max="10" value="3">
+                        </div>
+                        <button type="submit" id="submit-btn" class="btn btn-primary">Ask question</button>
+                    </div>
+                </form>
+            </section>
+
+            <section id="results" class="results-layout hidden">
+                <div class="panel reference-panel">
+                    <h2>Retrieved PDF pages</h2>
+                    <div id="images-container" class="images-container"></div>
+                </div>
+                <div class="panel answer-panel">
+                    <h2>Generated answer</h2>
+                    <div id="answer-container" class="answer-content"></div>
+                </div>
+            </section>
+        </section>
+
+        <section id="view-upload" class="tab-view hidden">
+            <section class="control-panel upload-panel">
+                <h2>Upload a PDF</h2>
+                <p class="panel-subtitle">The file is saved locally in the data folder. The running watcher detects it and adds its pages to Qdrant.</p>
+                <div id="drop-zone" class="drop-zone">
+                    <div class="drop-zone-content">
+                        <div class="upload-icon">📄</div>
+                        <p class="drop-text">Drag &amp; drop a PDF here, or <span class="browse-link">browse files</span></p>
+                        <p class="drop-hint">PDF only · Maximum 25 MB</p>
+                    </div>
+                    <input type="file" id="pdf-file-input" accept=".pdf,application/pdf" class="file-input-hidden">
+                </div>
+                <div id="file-info-box" class="file-info-box hidden">
+                    <div class="file-details"><span class="file-name" id="selected-file-name">document.pdf</span><span class="file-size" id="selected-file-size">0 KB</span></div>
+                    <button type="button" id="remove-file-btn" class="btn-text">Remove</button>
+                </div>
+                <div class="upload-action-row"><button id="upload-btn" class="btn btn-primary" disabled>Save to local data folder</button></div>
+                <div id="upload-status" class="status-alert hidden"></div>
+                <div class="info-card">
+                    <h4>Local ingestion flow</h4>
+                    <ul>
+                        <li>FastAPI saves the PDF to <code>data/</code>.</li>
+                        <li>The watcher notices new or changed PDFs.</li>
+                        <li>Each page is rendered and embedded one at a time.</li>
+                        <li>Qdrant stores page images and source metadata.</li>
+                    </ul>
+                </div>
+            </section>
+        </section>
+
+        <div id="loading" class="loading-overlay hidden"><div class="spinner"></div><p id="loading-text">Working...</p></div>
+    </main>
+    <script src="app.js"></script>
+</body>
+</html>

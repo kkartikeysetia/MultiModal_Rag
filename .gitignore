@@ -1,0 +1,24 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Local PDFs, ingestion state, and temporary uploads
+data/
+*.log
+*.tmp
+
+# Qdrant persisted database
+qdrant_storage/
+
+# OS/editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.patch_backup_*/

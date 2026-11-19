@@ -1,0 +1,14 @@
+.git
+.gitignore
+.venv
+venv
+__pycache__
+*.py[cod]
+.env
+.env.*
+!.env.example
+data
+qdrant_storage
+*.log
+.DS_Store
+Thumbs.db
