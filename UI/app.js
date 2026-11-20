@@ -5,7 +5,6 @@ document.addEventListener('DOMContentLoaded', () => {
     const API_STORAGE_KEY = 'multimodal_rag_api_url';
     const DEFAULT_API_URL = 'http://127.0.0.1:8080';
 
-    // Prefer localhost. Existing saved EC2 endpoints are intentionally not reused.
     let savedApiUrl = localStorage.getItem(API_STORAGE_KEY);
     if (!savedApiUrl || savedApiUrl.includes('16.192.213.58') || savedApiUrl.includes('13.61.154.83')) {
         savedApiUrl = DEFAULT_API_URL;
@@ -14,8 +13,14 @@ document.addEventListener('DOMContentLoaded', () => {
     if (apiUrlInput) apiUrlInput.value = savedApiUrl;
 
     function getBaseUrl() {
-        const value = apiUrlInput?.value.trim() || DEFAULT_API_URL;
-        return value.replace(/\/+$/, '');
+        return (apiUrlInput?.value.trim() || DEFAULT_API_URL).replace(/\/+$/, '');
+    }
+
+    async function apiRequest(path, options = {}) {
+        const response = await fetch(`${getBaseUrl()}${path}`, options);
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.detail || `API returned ${response.status}`);
+        return data;
     }
 
     async function checkApiHealth() {
@@ -24,16 +29,15 @@ document.addEventListener('DOMContentLoaded', () => {
         apiStatusBadge.className = 'badge badge-connecting';
         apiStatusBadge.textContent = 'Checking...';
         try {
-            const response = await fetch(`${url}/health`);
-            const data = await response.json();
-            if (response.ok && data.status === 'healthy') {
+            const data = await apiRequest('/health');
+            if (data.status === 'healthy') {
                 apiStatusBadge.className = 'badge badge-success';
                 apiStatusBadge.textContent = `● Connected · ${data.points ?? 0} indexed pages`;
             } else {
                 apiStatusBadge.className = 'badge badge-error';
-                apiStatusBadge.textContent = `● ${data.status || `HTTP ${response.status}`}`;
+                apiStatusBadge.textContent = `● ${data.status || 'API degraded'}`;
             }
-        } catch (error) {
+        } catch {
             apiStatusBadge.className = 'badge badge-error';
             apiStatusBadge.textContent = '● API unreachable';
         }
@@ -42,10 +46,16 @@ document.addEventListener('DOMContentLoaded', () => {
     apiUrlInput?.addEventListener('change', checkApiHealth);
     checkApiHealth();
 
-    const tabBtnQa = document.getElementById('tab-btn-qa');
-    const tabBtnUpload = document.getElementById('tab-btn-upload');
-    const viewQa = document.getElementById('view-qa');
-    const viewUpload = document.getElementById('view-upload');
+    const tabButtons = {
+        qa: document.getElementById('tab-btn-qa'),
+        upload: document.getElementById('tab-btn-upload'),
+        documents: document.getElementById('tab-btn-documents'),
+    };
+    const tabViews = {
+        qa: document.getElementById('view-qa'),
+        upload: document.getElementById('view-upload'),
+        documents: document.getElementById('view-documents'),
+    };
     const loadingOverlay = document.getElementById('loading');
     const loadingText = document.getElementById('loading-text');
     const queryForm = document.getElementById('query-form');
@@ -63,16 +73,20 @@ document.addEventListener('DOMContentLoaded', () => {
     const removeFileBtn = document.getElementById('remove-file-btn');
     const uploadBtn = document.getElementById('upload-btn');
     const uploadStatus = document.getElementById('upload-status');
+    const documentsBody = document.getElementById('documents-table-body');
+    const documentsSummary = document.getElementById('documents-summary');
+    const documentsStatus = document.getElementById('documents-status');
+    const refreshDocumentsBtn = document.getElementById('refresh-documents-btn');
     let currentFile = null;
 
-    tabBtnQa?.addEventListener('click', () => {
-        tabBtnQa.classList.add('active'); tabBtnUpload.classList.remove('active');
-        viewQa.classList.remove('hidden'); viewUpload.classList.add('hidden');
-    });
-    tabBtnUpload?.addEventListener('click', () => {
-        tabBtnUpload.classList.add('active'); tabBtnQa.classList.remove('active');
-        viewUpload.classList.remove('hidden'); viewQa.classList.add('hidden');
-    });
+    function showTab(name) {
+        Object.entries(tabButtons).forEach(([key, button]) => button?.classList.toggle('active', key === name));
+        Object.entries(tabViews).forEach(([key, view]) => view?.classList.toggle('hidden', key !== name));
+        if (name === 'documents') loadDocuments();
+    }
+    tabButtons.qa?.addEventListener('click', () => showTab('qa'));
+    tabButtons.upload?.addEventListener('click', () => showTab('upload'));
+    tabButtons.documents?.addEventListener('click', () => showTab('documents'));
 
     queryForm?.addEventListener('submit', async (event) => {
         event.preventDefault();
@@ -85,30 +99,26 @@ document.addEventListener('DOMContentLoaded', () => {
         imagesContainer.replaceChildren();
         answerContainer.replaceChildren();
         try {
-            const response = await fetch(`${getBaseUrl()}/query`, {
+            const data = await apiRequest('/query', {
                 method: 'POST', headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ question, limit })
             });
-            const data = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(data.detail || `API returned ${response.status}`);
-
-            const references = data.references || [];
             (data.images || []).forEach((imageB64, index) => {
                 const card = document.createElement('div');
                 card.className = 'image-card';
                 const header = document.createElement('div');
                 header.className = 'image-header';
-                const ref = references[index];
-                header.textContent = ref
-                    ? `${ref.source_filename} · page ${ref.page_number ?? 'unknown'}`
-                    : `Retrieved page ${index + 1}`;
+                const ref = (data.references || [])[index];
+                header.textContent = ref ? `${ref.source_filename} · page ${ref.page_number ?? 'unknown'}` : `Retrieved page ${index + 1}`;
                 const image = document.createElement('img');
                 image.src = `data:image/jpeg;base64,${imageB64}`;
                 image.alt = header.textContent;
                 card.append(header, image);
                 imagesContainer.appendChild(card);
             });
-            answerContainer.innerHTML = data.answer ? marked.parse(data.answer) : '<p>No answer generated.</p>';
+            // Marked output is sanitized with textContent fallback if Marked is unavailable.
+            answerContainer.innerHTML = window.marked ? marked.parse(data.answer || 'No answer generated.') : '';
+            if (!window.marked) answerContainer.textContent = data.answer || 'No answer generated.';
             resultsLayout.classList.remove('hidden');
         } catch (error) {
             alert(`Query failed: ${error.message}`);
@@ -128,7 +138,10 @@ document.addEventListener('DOMContentLoaded', () => {
         uploadStatus.classList.remove('hidden');
     }
     function clearSelectedFile() {
-        currentFile = null; fileInput.value = ''; fileInfoBox.classList.add('hidden'); uploadBtn.disabled = true;
+        currentFile = null;
+        if (fileInput) fileInput.value = '';
+        fileInfoBox?.classList.add('hidden');
+        if (uploadBtn) uploadBtn.disabled = true;
     }
     function setSelectedFile(file) {
         if (!file) return;
@@ -141,7 +154,8 @@ document.addEventListener('DOMContentLoaded', () => {
         currentFile = file;
         selectedFileName.textContent = file.name;
         selectedFileSize.textContent = formatFileSize(file.size);
-        fileInfoBox.classList.remove('hidden'); uploadBtn.disabled = false;
+        fileInfoBox.classList.remove('hidden');
+        uploadBtn.disabled = false;
         uploadStatus.classList.add('hidden');
     }
     dropZone?.addEventListener('dragover', (event) => { event.preventDefault(); dropZone.classList.add('dragover'); });
@@ -157,14 +171,19 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!currentFile) return;
         uploadBtn.disabled = true;
         loadingText.textContent = `Saving ${currentFile.name} into the local data folder...`;
-        loadingOverlay.classList.remove('hidden'); uploadStatus.classList.add('hidden');
-        const formData = new FormData(); formData.append('file', currentFile);
+        loadingOverlay.classList.remove('hidden');
+        uploadStatus.classList.add('hidden');
+        const formData = new FormData();
+        formData.append('file', currentFile);
         try {
-            const response = await fetch(`${getBaseUrl()}/upload`, { method: 'POST', body: formData });
-            const data = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(data.detail || `Upload failed (${response.status})`);
-            showUploadStatus(`${data.message} Keep the PDF watcher terminal open to ingest it.`, 'success');
+            const data = await apiRequest('/upload', { method: 'POST', body: formData });
+            if (data.status === 'already_exists') {
+                showUploadStatus(data.message, 'success');
+            } else {
+                showUploadStatus(`${data.message} Keep the PDF watcher terminal open to ingest it.`, 'success');
+            }
             clearSelectedFile();
+            await loadDocuments(false);
         } catch (error) {
             showUploadStatus(`Upload failed: ${error.message}`, 'error');
             uploadBtn.disabled = false;
@@ -172,4 +191,75 @@ document.addEventListener('DOMContentLoaded', () => {
             loadingOverlay.classList.add('hidden');
         }
     });
+
+    function showDocumentsMessage(message, type = 'success') {
+        documentsStatus.textContent = message;
+        documentsStatus.className = `status-alert ${type}`;
+        documentsStatus.classList.remove('hidden');
+    }
+
+    function renderDocuments(documents) {
+        documentsBody.replaceChildren();
+        if (!documents.length) {
+            const row = document.createElement('tr');
+            const cell = document.createElement('td');
+            cell.colSpan = 5;
+            cell.textContent = 'No PDFs in the local data folder yet.';
+            row.appendChild(cell);
+            documentsBody.appendChild(row);
+            return;
+        }
+        for (const doc of documents) {
+            const row = document.createElement('tr');
+            const name = document.createElement('td');
+            name.textContent = doc.filename;
+            const pages = document.createElement('td');
+            pages.textContent = `${doc.indexed_pages}/${doc.total_pages ?? '?'} indexed`;
+            const size = document.createElement('td');
+            size.textContent = formatFileSize(doc.size_bytes);
+            const statusCell = document.createElement('td');
+            const statusBadge = document.createElement('span');
+            statusBadge.className = `document-status status-${doc.status}`;
+            statusBadge.textContent = doc.status;
+            statusCell.appendChild(statusBadge);
+            const action = document.createElement('td');
+            const deleteButton = document.createElement('button');
+            deleteButton.type = 'button';
+            deleteButton.className = 'btn btn-danger btn-small';
+            deleteButton.textContent = 'Delete';
+            deleteButton.disabled = doc.status === 'processing';
+            deleteButton.addEventListener('click', async () => {
+                const prompt = `Delete ${doc.filename} and remove all its ${doc.indexed_pages} indexed page(s) from Qdrant? This cannot be undone.`;
+                if (!window.confirm(prompt)) return;
+                deleteButton.disabled = true;
+                try {
+                    const result = await apiRequest(`/documents/${encodeURIComponent(doc.filename)}`, { method: 'DELETE' });
+                    showDocumentsMessage(result.message, 'success');
+                    await loadDocuments(false);
+                    await checkApiHealth();
+                } catch (error) {
+                    showDocumentsMessage(`Delete failed: ${error.message}`, 'error');
+                    deleteButton.disabled = false;
+                }
+            });
+            action.appendChild(deleteButton);
+            row.append(name, pages, size, statusCell, action);
+            documentsBody.appendChild(row);
+        }
+    }
+
+    async function loadDocuments(showLoading = true) {
+        if (!documentsBody) return;
+        if (showLoading) documentsSummary.textContent = 'Loading document library...';
+        try {
+            const data = await apiRequest('/documents');
+            documentsSummary.textContent = `${data.total_documents} document(s) · ${data.total_indexed_pages} indexed page(s) in this collection`;
+            renderDocuments(data.documents || []);
+            documentsStatus.classList.add('hidden');
+        } catch (error) {
+            documentsSummary.textContent = 'Could not load documents.';
+            showDocumentsMessage(error.message, 'error');
+        }
+    }
+    refreshDocumentsBtn?.addEventListener('click', () => loadDocuments());
 });

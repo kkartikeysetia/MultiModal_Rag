@@ -24,6 +24,7 @@ from src.embedding_service.qdrant_manager import QdrantManager
 
 DATA_DIR = PROJECT_ROOT / "data"
 STATE_FILE = DATA_DIR / ".processed_files.json"
+INGESTION_STATUS_FILE = DATA_DIR / ".ingestion_status.json"
 COLLECTION_NAME = os.getenv("COLLECTION_NAME", "multimodal_documents")
 QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
 EMBEDDING_MODEL = os.getenv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-2")
@@ -52,6 +53,26 @@ def save_processed_state(state: dict[str, Any]) -> None:
         json.dump(state, handle, indent=2)
     temporary.replace(STATE_FILE)
 
+
+
+def load_ingestion_status() -> dict[str, Any]:
+    if not INGESTION_STATUS_FILE.exists():
+        return {}
+    try:
+        with INGESTION_STATUS_FILE.open("r", encoding="utf-8") as handle:
+            value = json.load(handle)
+        return value if isinstance(value, dict) else {}
+    except (OSError, json.JSONDecodeError):
+        return {}
+
+
+def update_ingestion_status(filename: str, **values: Any) -> None:
+    status = load_ingestion_status()
+    status[filename] = {**status.get(filename, {}), **values, "updated_at": time.strftime("%Y-%m-%d %H:%M:%S")}
+    temporary = INGESTION_STATUS_FILE.with_suffix(".tmp")
+    with temporary.open("w", encoding="utf-8") as handle:
+        json.dump(status, handle, indent=2)
+    temporary.replace(INGESTION_STATUS_FILE)
 
 def file_sha256(path: Path) -> str:
     digest = hashlib.sha256()
@@ -86,6 +107,10 @@ def ingest_pdf(pdf_path: Path, qdrant_manager: QdrantManager, embedder: GeminiEm
     print(f"\n--- Ingesting {filename} ({total_pages} pages) ---")
     processed_pages = 0
     collection_ready = False
+    update_ingestion_status(
+        filename, status="processing", pages_completed=0, total_pages=total_pages,
+        file_sha256=file_hash, document_id=document_id, error=None,
+    )
 
     try:
         for page_number, reported_total, page_image in iter_pdf_pages(
@@ -109,6 +134,10 @@ def ingest_pdf(pdf_path: Path, qdrant_manager: QdrantManager, embedder: GeminiEm
                 [embedding], [image_to_base64(page_image)], [metadata], batch_size=1
             )
             processed_pages += 1
+            update_ingestion_status(
+                filename, status="processing", pages_completed=processed_pages,
+                total_pages=total_pages, file_sha256=file_hash, document_id=document_id, error=None,
+            )
             del page_image
             if EMBEDDING_PAUSE_SECONDS > 0:
                 time.sleep(EMBEDDING_PAUSE_SECONDS)
@@ -121,6 +150,10 @@ def ingest_pdf(pdf_path: Path, qdrant_manager: QdrantManager, embedder: GeminiEm
 
         # Keep old pages available until all pages of the new version are safely upserted.
         qdrant_manager.delete_obsolete_document_versions(filename, document_id)
+        update_ingestion_status(
+            filename, status="indexed", pages_completed=processed_pages, total_pages=total_pages,
+            file_sha256=file_hash, document_id=document_id, error=None,
+        )
         print(f"Successfully ingested {filename}: {processed_pages} page(s) into '{COLLECTION_NAME}'.")
         return {
             "mtime": pdf_path.stat().st_mtime,
@@ -130,7 +163,11 @@ def ingest_pdf(pdf_path: Path, qdrant_manager: QdrantManager, embedder: GeminiEm
             "pages": processed_pages,
             "processed_at": time.strftime("%Y-%m-%d %H:%M:%S"),
         }
-    except Exception:
+    except Exception as exc:
+        update_ingestion_status(
+            filename, status="failed", pages_completed=processed_pages, total_pages=total_pages,
+            file_sha256=file_hash, document_id=document_id, error=str(exc)[:1000],
+        )
         # Remove this incomplete content version; keep the previous complete version intact.
         if collection_ready:
             try:
