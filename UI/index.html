@@ -23,6 +23,7 @@
         <nav class="tabs-nav">
             <button id="tab-btn-qa" class="tab-btn active"><span class="tab-icon">💬</span><span>Document Q&amp;A</span></button>
             <button id="tab-btn-upload" class="tab-btn"><span class="tab-icon">📤</span><span>Upload PDF</span></button>
+            <button id="tab-btn-documents" class="tab-btn"><span class="tab-icon">📚</span><span>Documents</span></button>
         </nav>
 
         <section id="view-qa" class="tab-view active">
@@ -81,6 +82,24 @@
                         <li>Qdrant stores page images and source metadata.</li>
                     </ul>
                 </div>
+            </section>
+        </section>
+
+        <section id="view-documents" class="tab-view hidden">
+            <section class="control-panel documents-panel">
+                <div class="documents-heading">
+                    <div><h2>Document library</h2><p class="panel-subtitle">View locally uploaded PDFs and their Qdrant indexing status.</p></div>
+                    <button type="button" id="refresh-documents-btn" class="btn btn-secondary">Refresh</button>
+                </div>
+                <div id="documents-summary" class="documents-summary">Loading documents...</div>
+                <div class="documents-table-wrap">
+                    <table class="documents-table">
+                        <thead><tr><th>Document</th><th>Pages</th><th>Size</th><th>Status</th><th>Action</th></tr></thead>
+                        <tbody id="documents-table-body"><tr><td colspan="5">Loading...</td></tr></tbody>
+                    </table>
+                </div>
+                <div id="documents-status" class="status-alert hidden"></div>
+                <p class="panel-subtitle">Deletion removes the local PDF and every Qdrant page indexed under that filename. Do not delete a document while its status is Processing.</p>
             </section>
         </section>
 

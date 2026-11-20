@@ -22,3 +22,7 @@ qdrant_storage/
 Thumbs.db
 .vscode/
 .patch_backup_*/
+
+# Temporary patch backups
+.patch_backup_*/
+.document_management_backup_*/
