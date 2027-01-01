@@ -1,19 +1,27 @@
 """Qdrant access for the multimodal document RAG application."""
 from __future__ import annotations
-
+import os
 import uuid
 from typing import Any
 
 from qdrant_client import QdrantClient
 from qdrant_client.http.models import (
-    Distance, FieldCondition, Filter, MatchValue, PointStruct, VectorParams,
+    Distance, FieldCondition, Filter, MatchValue,
+    PointStruct, VectorParams, PayloadSchemaType,
 )
 
 
 class QdrantManager:
     def __init__(self, url: str | None = None, path: str | None = None,
-                 collection_name: str = "multimodal_documents") -> None:
-        self.client = QdrantClient(path=path) if path else QdrantClient(url=url or "http://localhost:6333")
+             collection_name: str = "multimodal_documents") -> None:
+        self.client = (
+            QdrantClient(path=path)
+            if path
+            else QdrantClient(
+                url=url or os.getenv("QDRANT_URL", "http://localhost:6333"),
+                api_key=os.getenv("QDRANT_API_KEY") or None,
+            )
+        )
         self.collection_name = collection_name
 
     def ensure_collection(self, vector_size: int) -> None:
@@ -41,6 +49,13 @@ class QdrantManager:
                 f"Collection '{self.collection_name}' has vector size {existing_size}, "
                 f"but the selected embedding model returned {vector_size}. No data was deleted. "
                 "Use a different collection name or perform an explicit migration."
+            )
+        for field_name in ("source_filename", "document_id"):
+            self.client.create_payload_index(
+                collection_name=self.collection_name,
+                field_name=field_name,
+                field_schema=PayloadSchemaType.KEYWORD,
+                wait=True,
             )
 
     def insert_image_embeddings(self, embeddings: list[list[float]], base64_images: list[str],
