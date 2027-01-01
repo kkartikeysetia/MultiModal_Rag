@@ -3,13 +3,15 @@ document.addEventListener("DOMContentLoaded", () => {
   const checkApiBtn = document.getElementById("check-api-btn");
   const apiStatusBadge = document.getElementById("api-status-badge");
   const API_STORAGE_KEY = "multimodal_rag_api_url";
-  const DEFAULT_API_URL = "http://127.0.0.1:8080";
+  const DEFAULT_API_URL = "https://multimodal-rag-api-puqc.onrender.com";
 
   let savedApiUrl = localStorage.getItem(API_STORAGE_KEY);
   if (
     !savedApiUrl ||
     savedApiUrl.includes("16.192.213.58") ||
-    savedApiUrl.includes("13.61.154.83")
+    savedApiUrl.includes("13.61.154.83") ||
+    savedApiUrl.includes("127.0.0.1:8080") ||
+    savedApiUrl.includes("localhost:8080")
   ) {
     savedApiUrl = DEFAULT_API_URL;
     localStorage.setItem(API_STORAGE_KEY, savedApiUrl);
